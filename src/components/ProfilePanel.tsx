@@ -128,8 +128,7 @@ export function ProfilePanel({
     }
   }
 
-  async function handleDelete(e: React.FormEvent) {
-    e.preventDefault();
+  async function handleDelete() {
     setError(null);
     setDeleteError(null);
 
@@ -455,7 +454,7 @@ export function ProfilePanel({
             <div className="flex flex-col sm:flex-row gap-3">
               <button
                 type="button"
-                onClick={() => void handleDelete({ preventDefault: () => {} } as React.FormEvent)}
+                onClick={() => void handleDelete()}
                 disabled={deleting}
                 className="px-5 h-11 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-sm font-semibold whitespace-nowrap shrink-0 disabled:opacity-60 cursor-pointer"
               >
