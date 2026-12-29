@@ -6,3 +6,7 @@ coverage/
 *.log
 .env*
 !.env.example
+
+# Runtime user data and local persistence files
+data/*.json
+data/*.tmp
