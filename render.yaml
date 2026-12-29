@@ -1,0 +1,26 @@
+services:
+  - type: web
+    name: blind-confession-live
+    runtime: node
+    plan: starter
+    branch: fix/otp-resend-email-verification
+    buildCommand: npm install --no-audit --no-fund && npm run lint && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    disk:
+      name: blind-confession-data
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: NODE_VERSION
+        value: 24.22.1
+      - key: NODE_ENV
+        value: production
+      - key: DATA_DIR
+        value: /var/data
+      - key: RESEND_API_KEY
+        sync: false
+      - key: MAIL_FROM
+        value: onboarding@resend.dev
+      - key: ADMIN_PASSCODE
+        sync: false
