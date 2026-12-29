@@ -66,7 +66,7 @@ export function AuthScreens({
   const mode = initialMode;
 
   // Step 1 of Registration: Individual tick-box agreement signing
-  const [registerStep, setRegisterStep] = useState<'agreement' | 'form'>('agreement');
+  const [registerStep, setRegisterStep] = useState<'agreement' | 'form' | 'verify'>('agreement');
   const [tickAge, setTickAge] = useState(false);
   const [tickNoHarass, setTickNoHarass] = useState(false);
   const [tickLegal, setTickLegal] = useState(false);
@@ -91,6 +91,9 @@ export function AuthScreens({
   const [avatarId, setAvatarId] = useState('male-1');
   const [bio, setBio] = useState('');
   const [interests, setInterests] = useState<string[]>([]);
+  const [registrationOtpCode, setRegistrationOtpCode] = useState('');
+  const [registrationPreviewOtp, setRegistrationPreviewOtp] = useState<string | null>(null);
+
 
   // Forgot password OTP fields
   const [resetEmail, setResetEmail] = useState('');
@@ -236,6 +239,33 @@ export function AuthScreens({
     setFieldErrors({});
     setLoading(true);
     try {
+      const res = await api.requestRegistrationOtp(email.trim(), username.trim());
+      setRegistrationOtpCode('');
+      setRegistrationPreviewOtp(res.previewOtp || null);
+      setRegisterStep('verify');
+      setResendCooldown(30);
+      setNotice(res.message);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not send verification code.');
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function handleVerifyRegistrationOtp(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    setNotice(null);
+    const cleanOtp = registrationOtpCode.replace(/\D/g, '');
+    if (cleanOtp.length !== 6) {
+      setFieldErrors({ registrationOtpCode: 'Enter the full 6-digit verification code.' });
+      return;
+    }
+
+    setFieldErrors({});
+    setLoading(true);
+    try {
+      await api.verifyRegistrationOtp(email.trim(), cleanOtp);
       const res = await api.register({
         displayName: displayName.trim(),
         username: username.trim(),
@@ -251,7 +281,24 @@ export function AuthScreens({
       });
       onAuthenticated(res.token, res.user, res.referralRewarded);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not create account.');
+      setError(err instanceof Error ? err.message : 'Could not verify email or create account.');
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function handleResendRegistrationOtp() {
+    setError(null);
+    setNotice(null);
+    setRegistrationPreviewOtp(null);
+    setLoading(true);
+    try {
+      const res = await api.requestRegistrationOtp(email.trim(), username.trim());
+      setRegistrationPreviewOtp(res.previewOtp || null);
+      setResendCooldown(30);
+      setNotice(res.message);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not resend verification code.');
     } finally {
       setLoading(false);
     }
@@ -591,6 +638,73 @@ export function AuthScreens({
                 </button>
               </p>
             </div>
+          )}
+
+          {/* SEPARATE SCREEN: CREATE ACCOUNT — STEP 2 (EMAIL VERIFICATION) */}
+          {mode === 'register' && registerStep === 'verify' && (
+            <form onSubmit={handleVerifyRegistrationOtp} noValidate className="space-y-5">
+              <div>
+                <h1 className="font-display text-2xl font-bold text-slate-900 dark:text-white">
+                  Verify your email
+                </h1>
+                <p className="text-sm text-slate-600 dark:text-slate-400 mt-1.5">
+                  Enter the 6-digit code sent to <strong>{email}</strong>. Your account will only be created after verification.
+                </p>
+              </div>
+
+              {registrationPreviewOtp && (
+                <div className="rounded-xl bg-amber-50 dark:bg-amber-500/15 border border-amber-200 dark:border-amber-400/40 px-4 py-3 text-xs text-amber-800 dark:text-amber-100">
+                  Development preview code:{' '}
+                  <span className="font-mono font-bold text-sm tracking-widest ml-1">
+                    {registrationPreviewOtp}
+                  </span>
+                </div>
+              )}
+
+              <div className="space-y-1.5">
+                <label htmlFor="registration-otp" className="block text-sm font-medium text-slate-700 dark:text-slate-200">
+                  6-Digit Verification Code
+                </label>
+                <input
+                  id="registration-otp"
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  maxLength={6}
+                  value={registrationOtpCode}
+                  aria-invalid={Boolean(fieldErrors.registrationOtpCode)}
+                  onChange={(e) => {
+                    setRegistrationOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6));
+                    clearFieldError('registrationOtpCode');
+                  }}
+                  placeholder="000000"
+                  className={`${inputClasses(Boolean(fieldErrors.registrationOtpCode))} h-12 px-4 text-center text-xl tracking-[0.4em] font-mono`}
+                />
+                <FieldError message={fieldErrors.registrationOtpCode} />
+              </div>
+
+              <button
+                type="submit"
+                disabled={loading}
+                className="w-full h-12 rounded-xl bg-slate-900 dark:bg-blue-600 hover:bg-slate-800 dark:hover:bg-blue-500 disabled:opacity-60 text-white font-semibold text-sm cursor-pointer"
+              >
+                {loading ? 'Verifying and creating account...' : 'Verify Email & Create Account'}
+              </button>
+
+              <div className="flex items-center justify-between gap-3 text-sm">
+                <button type="button" onClick={() => setRegisterStep('form')} className="font-medium text-slate-500 hover:text-slate-900 dark:hover:text-white cursor-pointer">
+                  Back to profile
+                </button>
+                <button
+                  type="button"
+                  disabled={loading || resendCooldown > 0}
+                  onClick={handleResendRegistrationOtp}
+                  className="font-semibold text-blue-600 dark:text-cyan-400 hover:underline disabled:opacity-50 cursor-pointer"
+                >
+                  {resendCooldown > 0 ? `Resend in ${resendCooldown}s` : 'Resend code'}
+                </button>
+              </div>
+            </form>
           )}
 
           {/* SEPARATE SCREEN: CREATE ACCOUNT — STEP 2 (DETAILS) */}

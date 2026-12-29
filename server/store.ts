@@ -14,7 +14,6 @@ import {
   getDhakaDayKey,
   getNextDhakaMidnightIso,
 } from '../src/shared/rules';
-import { hashPassword } from './auth';
 
 export interface StoredUser {
   id: string;
@@ -58,6 +57,9 @@ export interface StoredOtp {
   otpHash: string;
   expiresAt: number;
   attempts: number;
+  purpose?: 'registration' | 'password_reset';
+  verified?: boolean;
+  usernameLower?: string;
 }
 
 export interface DatabaseState {
@@ -70,7 +72,7 @@ export interface DatabaseState {
   otps: Record<string, StoredOtp>;
 }
 
-const DATA_DIR = path.resolve(process.cwd(), 'data');
+const DATA_DIR = path.resolve(process.env.DATA_DIR || path.resolve(process.cwd(), 'data'));
 const DATA_FILE = path.resolve(DATA_DIR, 'blind-confession.json');
 
 function ensureDataDir(): void {
@@ -95,129 +97,14 @@ export function generateUniqueReferralCode(username: string, existingCodes: Set<
 }
 
 function createInitialState(): DatabaseState {
-  const now = Date.now();
-  const todayKey = getDhakaDayKey(new Date(now));
-  const seedUsers: StoredUser[] = [];
-  const seedLogins: LoginEventRecord[] = [];
-  const seedReports: ReportRecord[] = [];
-  const usedCodes = new Set<string>();
-
-  const sampleUsers: Array<{
-    username: string;
-    email: string;
-    gender: Gender;
-    birthDate: string;
-    avatarId: string;
-    bio: string;
-    interests: string[];
-    device: string;
-    region: string;
-    hoursAgo: number;
-    logins: number;
-  }> = [
-    {
-      username: 'rafi_dhaka',
-      email: 'rafi.demo@example.com',
-      gender: 'male',
-      birthDate: '2000-04-14',
-      avatarId: 'male-1',
-      bio: 'Late-night rain, indie playlists, and honest 5-minute conversations.',
-      interests: ['Music', 'Cricket', 'Coffee', 'Movies'],
-      device: 'Mobile · Chrome on Android',
-      region: 'BD · Dhaka',
-      hoursAgo: 5,
-      logins: 4,
-    },
-    {
-      username: 'nabila_k',
-      email: 'nabila.demo@example.com',
-      gender: 'female',
-      birthDate: '2002-09-22',
-      avatarId: 'female-1',
-      bio: 'Here for good vibes, Truth or Dare, and chaotic laughs.',
-      interests: ['Books', 'Travel', 'Tea', 'Photography'],
-      device: 'Mobile · Safari on iOS',
-      region: 'BD · Chattogram',
-      hoursAgo: 3,
-      logins: 6,
-    },
-    {
-      username: 'tanvir_s',
-      email: 'tanvir.demo@example.com',
-      gender: 'male',
-      birthDate: '1999-11-08',
-      avatarId: 'male-2',
-      bio: 'Night owl developer who plays a mean game of Tic Tac Toe.',
-      interests: ['Tech', 'Gaming', 'Lo-fi', 'Football'],
-      device: 'Desktop · Chrome on Windows',
-      region: 'BD · Sylhet',
-      hoursAgo: 12,
-      logins: 2,
-    },
-    {
-      username: 'farhana_m',
-      email: 'farhana.demo@example.com',
-      gender: 'female',
-      birthDate: '2001-01-30',
-      avatarId: 'female-2',
-      bio: 'Poetry fan, midnight snack defender, undefeated at Rock Paper Scissors.',
-      interests: ['Poetry', 'Art', 'Cats', 'K-Drama'],
-      device: 'Desktop · Firefox on macOS',
-      region: 'Global · London',
-      hoursAgo: 1,
-      logins: 5,
-    },
-  ];
-
-  for (const s of sampleUsers) {
-    const id = crypto.randomUUID();
-    const ts = new Date(now - s.hoursAgo * 3600_000).toISOString();
-    const refCode = generateUniqueReferralCode(s.username, usedCodes);
-    usedCodes.add(refCode);
-    seedUsers.push({
-      id,
-      username: s.username,
-      usernameLower: s.username.toLowerCase(),
-      email: s.email,
-      emailLower: s.email.toLowerCase(),
-      passwordHash: hashPassword(crypto.randomBytes(32).toString('hex')),
-      gender: s.gender,
-      birthDate: s.birthDate,
-      dobLocked: true,
-      avatarId: s.avatarId,
-      bio: s.bio,
-      interests: s.interests,
-      guidelinesAcceptedAt: ts,
-      createdAt: new Date(now - (s.hoursAgo + 48) * 3600_000).toISOString(),
-      loginCount: s.logins,
-      lastLoginAt: ts,
-      referralCode: refCode,
-      referredByUserId: null,
-      referralCount: 0,
-      quotaDayKey: todayKey,
-      usedSecondsToday: 0,
-      referralBonusSecondsToday: 0,
-      adBonusSecondsToday: 0,
-    });
-    seedLogins.push({
-      id: crypto.randomUUID(),
-      userId: id,
-      username: s.username,
-      email: s.email,
-      gender: s.gender,
-      userAgent: s.device,
-      deviceSummary: s.device,
-      networkHint: s.region,
-      timestamp: ts,
-    });
-  }
-
+  // Production must start with an empty database. Do not seed fake users or
+  // fabricated analytics into a public service.
   return {
-    users: seedUsers,
-    loginEvents: seedLogins.sort((a, b) => b.timestamp.localeCompare(a.timestamp)),
-    reports: seedReports,
+    users: [],
+    loginEvents: [],
+    reports: [],
     adminPasswordHash: null,
-    totalCompletedCalls: 18,
+    totalCompletedCalls: 0,
     sessions: [],
     otps: {},
   };

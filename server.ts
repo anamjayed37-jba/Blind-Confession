@@ -47,7 +47,7 @@ import {
   timingSafeEqualString,
   verifyPassword,
 } from './server/auth';
-import { isSmtpConfigured, sendPasswordResetOtpEmail } from './server/mailer';
+import { isEmailConfigured, isSmtpConfigured, sendPasswordResetOtpEmail, sendRegistrationOtpEmail } from './server/mailer';
 import {
   generateUniqueReferralCode,
   store,
@@ -458,6 +458,7 @@ async function startServer(): Promise<void> {
   app.get('/api/health', (_req, res) => {
     res.json({
       ok: true,
+      emailConfigured: isEmailConfigured(),
       smtpConfigured: isSmtpConfigured(),
       onlineUsers: clientsByUser.size,
       activeCalls: activeRooms.size,
@@ -524,6 +525,20 @@ async function startServer(): Promise<void> {
     }
     if (store.state.users.some((u) => u.emailLower === emailLower)) {
       res.status(409).json({ error: 'An account with this email already exists.' });
+      return;
+    }
+
+    const registrationOtp = store.getOtp(emailLower);
+    if (
+      !registrationOtp ||
+      registrationOtp.purpose !== 'registration' ||
+      registrationOtp.verified !== true ||
+      registrationOtp.usernameLower !== usernameLower ||
+      registrationOtp.expiresAt < Date.now()
+    ) {
+      res.status(403).json({
+        error: 'Please verify your email with the 6-digit code before creating your account.',
+      });
       return;
     }
 
@@ -630,6 +645,7 @@ async function startServer(): Promise<void> {
       timestamp: nowIso,
     });
     store.save();
+    store.deleteOtp(emailLower);
 
     res.status(201).json({
       token: rawToken,
@@ -705,6 +721,115 @@ async function startServer(): Promise<void> {
     res.json({ ok: true });
   });
 
+  // Registration email verification. Accounts are not created until the OTP is verified.
+  app.post('/api/auth/register/request-otp', async (req, res) => {
+    const { email, username } = req.body ?? {};
+    if (typeof email !== 'string' || !validateEmailFormat(email)) {
+      res.status(400).json({ error: 'Please enter a valid email address.' });
+      return;
+    }
+    if (typeof username !== 'string' || !validateUsernameFormat(username)) {
+      res.status(400).json({ error: 'Please enter a valid username.' });
+      return;
+    }
+
+    const emailLower = email.trim().toLowerCase();
+    const usernameLower = username.trim().toLowerCase();
+    if (store.state.users.some((u) => u.emailLower === emailLower)) {
+      res.status(409).json({ error: 'An account with this email already exists.' });
+      return;
+    }
+    if (store.state.users.some((u) => u.usernameLower === usernameLower)) {
+      res.status(409).json({ error: 'That username is already taken.' });
+      return;
+    }
+
+    const existingOtp = store.getOtp(emailLower);
+    if (
+      existingOtp &&
+      existingOtp.purpose === 'registration' &&
+      existingOtp.expiresAt - Date.now() > OTP_TTL_MS - 30_000
+    ) {
+      res.status(429).json({ error: 'Please wait 30 seconds before requesting another code.' });
+      return;
+    }
+
+    const code = generateOtpCode();
+    const salt = crypto.randomBytes(16).toString('hex');
+    store.setOtp(emailLower, {
+      userId: '',
+      emailLower,
+      salt,
+      otpHash: hashOtp(code, salt),
+      expiresAt: Date.now() + OTP_TTL_MS,
+      attempts: 0,
+      purpose: 'registration',
+      verified: false,
+      usernameLower,
+    });
+
+    const result = await sendRegistrationOtpEmail(email.trim(), username.trim(), code);
+    if (!result.sent && result.delivery !== 'smtp_unconfigured') {
+      store.deleteOtp(emailLower);
+      res.status(502).json({ error: result.error || 'Could not send the verification email.' });
+      return;
+    }
+    if (result.delivery === 'smtp_unconfigured' && process.env.NODE_ENV === 'production') {
+      store.deleteOtp(emailLower);
+      res.status(503).json({ error: 'Email delivery is not configured on the hosting service.' });
+      return;
+    }
+
+    res.json({
+      ok: true,
+      delivery: result.delivery,
+      message: result.sent
+        ? 'A 6-digit verification code has been sent. It expires in 10 minutes.'
+        : 'Email delivery is not configured. Use the development preview code.',
+      ...(result.delivery === 'smtp_unconfigured' && process.env.NODE_ENV !== 'production'
+        ? { previewOtp: code }
+        : {}),
+    });
+  });
+
+  app.post('/api/auth/register/verify-otp', (req, res) => {
+    const { email, otp } = req.body ?? {};
+    if (typeof email !== 'string' || typeof otp !== 'string') {
+      res.status(400).json({ error: 'Email and 6-digit verification code are required.' });
+      return;
+    }
+    const cleanOtp = otp.replace(/\D/g, '');
+    if (cleanOtp.length !== 6) {
+      res.status(400).json({ error: 'Please enter the full 6-digit code.' });
+      return;
+    }
+
+    const emailLower = email.trim().toLowerCase();
+    const record = store.getOtp(emailLower);
+    if (!record || record.purpose !== 'registration' || record.expiresAt < Date.now()) {
+      store.deleteOtp(emailLower);
+      res.status(400).json({ error: 'Verification code expired or not requested. Please request a new code.' });
+      return;
+    }
+    if (record.attempts >= OTP_MAX_ATTEMPTS) {
+      store.deleteOtp(emailLower);
+      res.status(429).json({ error: 'Too many incorrect attempts. Please request a new code.' });
+      return;
+    }
+
+    const computed = hashOtp(cleanOtp, record.salt);
+    if (!timingSafeEqualString(computed, record.otpHash)) {
+      record.attempts += 1;
+      store.save();
+      res.status(400).json({ error: 'Incorrect verification code. Please check and try again.' });
+      return;
+    }
+
+    record.verified = true;
+    store.save();
+    res.json({ ok: true, message: 'Email verified. Creating your account now.' });
+  });
+
   // Request or resend password reset OTP (persisted to disk so codes survive restarts)
   app.post('/api/auth/request-otp', async (req, res) => {
     const { email } = req.body ?? {};
@@ -733,11 +858,19 @@ async function startServer(): Promise<void> {
       otpHash: hashOtp(code, salt),
       expiresAt: Date.now() + OTP_TTL_MS,
       attempts: 0,
+      purpose: 'password_reset',
+      verified: false,
     });
 
     const result = await sendPasswordResetOtpEmail(user.email, user.username, code);
-    if (result.delivery === 'smtp' && !result.sent) {
+    if (!result.sent && result.delivery !== 'smtp_unconfigured') {
+      store.deleteOtp(emailLower);
       res.status(502).json({ error: result.error || 'Failed to deliver OTP email.' });
+      return;
+    }
+    if (result.delivery === 'smtp_unconfigured' && process.env.NODE_ENV === 'production') {
+      store.deleteOtp(emailLower);
+      res.status(503).json({ error: 'Email delivery is not configured on the hosting service.' });
       return;
     }
 
@@ -767,7 +900,7 @@ async function startServer(): Promise<void> {
     }
     const emailLower = email.trim().toLowerCase();
     const record = store.getOtp(emailLower);
-    if (!record || record.expiresAt < Date.now()) {
+    if (!record || record.purpose !== 'password_reset' || record.expiresAt < Date.now()) {
       store.deleteOtp(emailLower);
       res.status(400).json({ error: 'OTP expired or not requested. Tap Resend OTP for a new code.' });
       return;
@@ -802,7 +935,7 @@ async function startServer(): Promise<void> {
     const cleanOtp = otp.replace(/\D/g, '');
     const emailLower = email.trim().toLowerCase();
     const record = store.getOtp(emailLower);
-    if (!record || record.expiresAt < Date.now()) {
+    if (!record || record.purpose !== 'password_reset' || record.expiresAt < Date.now()) {
       store.deleteOtp(emailLower);
       res.status(400).json({ error: 'OTP expired or not requested. Please tap Resend OTP.' });
       return;

@@ -73,10 +73,29 @@ export const api = {
     });
   },
 
+  requestRegistrationOtp(email: string, username: string) {
+    return apiRequest<{
+      ok: boolean;
+      delivery: 'resend' | 'smtp' | 'smtp_unconfigured';
+      message: string;
+      previewOtp?: string;
+    }>('/api/auth/register/request-otp', {
+      method: 'POST',
+      body: { email, username },
+    });
+  },
+
+  verifyRegistrationOtp(email: string, otp: string) {
+    return apiRequest<{ ok: boolean; message: string }>('/api/auth/register/verify-otp', {
+      method: 'POST',
+      body: { email, otp },
+    });
+  },
+
   requestOtp(email: string) {
     return apiRequest<{
       ok: boolean;
-      delivery: 'smtp' | 'smtp_unconfigured';
+      delivery: 'resend' | 'smtp' | 'smtp_unconfigured';
       message: string;
       previewOtp?: string;
     }>('/api/auth/request-otp', {
