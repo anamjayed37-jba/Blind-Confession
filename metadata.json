@@ -1,0 +1,6 @@
+{
+  "name": "Blind Confession",
+  "description": "5-minute anonymous male-to-female live voice chat with built-in Truth or Dare, Tic Tac Toe, and Rock Paper Scissors.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
