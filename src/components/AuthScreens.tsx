@@ -105,7 +105,12 @@ export function AuthScreens({ referralCode, onBackToIntro, onAuthenticated }: Au
     setLoading(true);
     void (async () => {
       try {
-        const deviceKey = window.localStorage.getItem(DEVICE_KEY_STORAGE) || createDeviceKey();
+        let deviceKey = createDeviceKey();
+        try {
+          deviceKey = window.localStorage.getItem(DEVICE_KEY_STORAGE) || deviceKey;
+        } catch {
+          // The session can still be created when browser storage is unavailable.
+        }
         const result = await api.deviceAuth(deviceKey, {
           displayName: displayName.trim(),
           username: username.trim(),
