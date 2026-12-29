@@ -121,7 +121,7 @@ function RevealOnScroll({
   );
 }
 
-export function IntroLanding({ onJoin, onLogin }: IntroLandingProps) {
+export function IntroLanding({ onJoin }: IntroLandingProps) {
   const [quoteIdx, setQuoteIdx] = useState(0);
   const [scrolled, setScrolled] = useState(false);
 
