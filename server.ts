@@ -26,7 +26,6 @@ import {
   REFERRAL_BONUS_MINUTES,
   REFERRAL_BONUS_SECONDS,
   calculateAgeAndCheckAdult,
-  getDhakaDayKey,
   canPairGenders,
   computeDailyQuota,
   countWords,
