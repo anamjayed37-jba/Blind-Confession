@@ -52,7 +52,6 @@ export function ProfilePanel({
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
 
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
-  const [deletePassword, setDeletePassword] = useState('');
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
 
@@ -68,6 +67,17 @@ export function ProfilePanel({
       delete next[field];
       return next;
     });
+  }
+
+  function handleResetChanges() {
+    setDisplayName(user.displayName || user.username);
+    setUsername(user.username);
+    setAvatarId(user.avatarId);
+    setBio(user.bio);
+    setInterests([...user.interests]);
+    setFieldErrors({});
+    setError(null);
+    setSavedNotice('Unsaved changes have been reset.');
   }
 
   async function handleSave(e: React.FormEvent) {
@@ -118,20 +128,13 @@ export function ProfilePanel({
     }
   }
 
-  async function handleDelete(e: React.FormEvent) {
-    e.preventDefault();
+  async function handleDelete() {
     setError(null);
     setDeleteError(null);
 
-    if (!deletePassword) {
-      setDeleteError('Please enter your password to confirm deletion.');
-      document.getElementById('delete-pw')?.focus();
-      return;
-    }
-
     setDeleting(true);
     try {
-      await api.deleteAccount(token, deletePassword);
+      await api.deleteAccount(token);
       onDeleted();
     } catch (err) {
       setDeleteError(err instanceof Error ? err.message : 'Could not delete account.');
@@ -208,7 +211,6 @@ export function ProfilePanel({
             <p className="text-sm text-slate-600 dark:text-slate-300 mt-1 break-all sm:break-normal">
               @{user.username}
               <span className="mx-2 text-slate-400">·</span>
-              <span>{user.email}</span>
             </p>
           </div>
         </div>
@@ -396,22 +398,27 @@ export function ProfilePanel({
                 </span>
               </div>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                Your birth date can only be set once. To change it, delete your account below and register again.
+                Your birth date is stored with this browser profile. To change it, delete this profile and create a new one.
               </p>
             </div>
           </div>
 
-          <button
-            type="submit"
-            disabled={saving}
-            className={`px-6 h-11 rounded-xl text-sm font-semibold text-white transition-colors shadow-md disabled:opacity-60 cursor-pointer ${
-              isMale
-                ? 'bg-blue-600 hover:bg-blue-500 shadow-blue-600/20'
-                : 'bg-rose-600 hover:bg-rose-500 shadow-rose-600/20'
-            }`}
-          >
-            {saving ? 'Saving...' : 'Save Changes'}
-          </button>
+          <div className="flex flex-wrap items-center gap-3">
+            <button
+              type="submit"
+              disabled={saving}
+              className={`px-6 h-11 rounded-xl text-sm font-semibold text-white transition-colors shadow-md disabled:opacity-60 cursor-pointer ${
+                isMale
+                  ? 'bg-blue-600 hover:bg-blue-500 shadow-blue-600/20'
+                  : 'bg-rose-600 hover:bg-rose-500 shadow-rose-600/20'
+              }`}
+            >
+              {saving ? 'Saving...' : 'Save Changes'}
+            </button>
+            <button type="button" onClick={handleResetChanges} disabled={saving} className="px-5 h-11 rounded-xl text-sm font-semibold bg-slate-100 dark:bg-white/10 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-white/15 disabled:opacity-60">
+              Reset Changes
+            </button>
+          </div>
         </form>
       </div>
 
@@ -423,7 +430,7 @@ export function ProfilePanel({
               Delete Account
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-              Permanently removes your account so you can re-register with a new birth date if needed.
+              Deletes the active profile and clears the saved identity from this browser. It cannot be recovered on another device.
             </p>
           </div>
           {!showDeleteConfirm && (
@@ -439,38 +446,17 @@ export function ProfilePanel({
         </div>
 
         {showDeleteConfirm && (
-          <form
-            onSubmit={handleDelete}
-            noValidate
-            className="pt-4 border-t border-slate-200 dark:border-white/10 space-y-3"
-          >
-            <label
-              htmlFor="delete-pw"
-              className="block text-sm text-slate-700 dark:text-slate-200"
-            >
-              Confirm your password to permanently delete @{user.username}
-            </label>
+          <div className="pt-4 border-t border-slate-200 dark:border-white/10 space-y-3">
+            <p className="text-sm text-slate-700 dark:text-slate-200">
+              Delete <strong>@{user.username}</strong> from this browser? This action cannot be undone. Your saved profile will be removed from this browser.
+            </p>
+            {deleteError && <FieldError message={deleteError} />}
             <div className="flex flex-col sm:flex-row gap-3">
-              <input
-                id="delete-pw"
-                type="password"
-                value={deletePassword}
-                aria-invalid={Boolean(deleteError)}
-                onChange={(e) => {
-                  setDeletePassword(e.target.value);
-                  setDeleteError(null);
-                }}
-                placeholder="Enter your password"
-                className={`flex-1 h-11 px-3.5 rounded-xl bg-[#F4EEE2] dark:bg-[#060814] border text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none ${
-                  deleteError
-                    ? 'border-rose-400 ring-2 ring-rose-500/15'
-                    : 'border-slate-200 dark:border-white/10 focus:border-rose-500'
-                }`}
-              />
               <button
-                type="submit"
+                type="button"
+                onClick={() => void handleDelete()}
                 disabled={deleting}
-                className="px-5 h-11 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-sm font-semibold whitespace-nowrap shrink-0 cursor-pointer"
+                className="px-5 h-11 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-sm font-semibold whitespace-nowrap shrink-0 disabled:opacity-60 cursor-pointer"
               >
                 {deleting ? 'Deleting...' : 'Confirm Delete'}
               </button>
@@ -478,7 +464,6 @@ export function ProfilePanel({
                 type="button"
                 onClick={() => {
                   setShowDeleteConfirm(false);
-                  setDeletePassword('');
                   setDeleteError(null);
                 }}
                 className="px-4 h-11 rounded-xl bg-slate-100 dark:bg-white/10 text-slate-700 dark:text-slate-200 text-sm whitespace-nowrap shrink-0 cursor-pointer"
@@ -486,8 +471,7 @@ export function ProfilePanel({
                 Cancel
               </button>
             </div>
-            <FieldError message={deleteError ?? undefined} />
-          </form>
+          </div>
         )}
       </div>
     </div>

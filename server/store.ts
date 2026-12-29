@@ -23,6 +23,7 @@ export interface StoredUser {
   email: string;
   emailLower: string;
   passwordHash: string;
+  deviceKeyHash?: string;
   gender: Gender;
   birthDate: string;
   dobLocked: boolean;

@@ -465,6 +465,158 @@ async function startServer(): Promise<void> {
     });
   });
 
+  // Browser-local accounts: the device key is stored only in the visitor's browser.
+  // It lets the same browser restore its profile after this temporary server store resets.
+  app.post('/api/auth/device', (req, res) => {
+    const {
+      deviceKey,
+      displayName,
+      username,
+      gender,
+      birthDate,
+      avatarId,
+      bio,
+      interests,
+      acceptedGuidelines,
+      referralCode: rawReferralCode,
+    } = req.body ?? {};
+
+    if (typeof deviceKey !== 'string' || !/^[a-f0-9]{64}$/i.test(deviceKey)) {
+      res.status(400).json({ error: 'This browser profile key is invalid. Please create a new profile on this device.' });
+      return;
+    }
+    if (acceptedGuidelines !== true) {
+      res.status(400).json({ error: 'Please accept the 18+ disclaimer and community guidelines to continue.' });
+      return;
+    }
+    if (typeof username !== 'string' || !validateUsernameFormat(username)) {
+      res.status(400).json({ error: 'Username must be 3–24 characters using letters, numbers, dots, underscores, or dashes.' });
+      return;
+    }
+    if (gender !== 'male' && gender !== 'female') {
+      res.status(400).json({ error: 'Please select male or female to create your profile.' });
+      return;
+    }
+
+    const ageCheck = calculateAgeAndCheckAdult(typeof birthDate === 'string' ? birthDate : '');
+    if (!ageCheck.valid || !ageCheck.isAdult) {
+      res.status(400).json({ error: ageCheck.error || 'You must be at least 18 years old.' });
+      return;
+    }
+
+    const safeBio = typeof bio === 'string' ? bio.trim().slice(0, MAX_BIO_LENGTH) : '';
+    if (countWords(safeBio) > MAX_BIO_WORDS) {
+      res.status(400).json({ error: `Bio must be ${MAX_BIO_WORDS} words or fewer.` });
+      return;
+    }
+
+    const usernameTrimmed = username.trim();
+    const usernameLower = usernameTrimmed.toLowerCase();
+    const deviceKeyHash = hashToken(deviceKey);
+    const safeDisplayName =
+      typeof displayName === 'string' && displayName.trim()
+        ? displayName.trim().slice(0, 40)
+        : usernameTrimmed;
+    const normalizedAvatar = normalizeAvatar(gender, avatarId);
+    const { tags } = sanitizeInterests(interests);
+    const nowIso = new Date().toISOString();
+
+    let user = store.state.users.find((candidate) => candidate.deviceKeyHash === deviceKeyHash);
+    const isNewUser = !user;
+
+    const usernameTaken = store.state.users.some(
+      (candidate) => candidate.id !== user?.id && candidate.usernameLower === usernameLower
+    );
+    if (usernameTaken) {
+      res.status(409).json({ error: 'That username is already in use. Choose another one.' });
+      return;
+    }
+
+    let referralRewarded = false;
+    if (user) {
+      // Keep the account's age and gender fixed once created on this browser.
+      user.displayName = safeDisplayName;
+      user.username = usernameTrimmed;
+      user.usernameLower = usernameLower;
+      user.avatarId = normalizedAvatar;
+      user.bio = safeBio;
+      user.interests = tags;
+      user.loginCount += 1;
+      user.lastLoginAt = nowIso;
+    } else {
+      const safeRefCode = normalizeReferralCode(rawReferralCode);
+      const referrer = safeRefCode ? store.findUserByReferralCode(safeRefCode) : undefined;
+      const newUser: StoredUser = {
+        id: crypto.randomUUID(),
+        displayName: safeDisplayName,
+        username: usernameTrimmed,
+        usernameLower,
+        email: '',
+        emailLower: '',
+        passwordHash: '',
+        deviceKeyHash,
+        gender,
+        birthDate,
+        dobLocked: true,
+        avatarId: normalizedAvatar,
+        bio: safeBio,
+        interests: tags,
+        guidelinesAcceptedAt: nowIso,
+        createdAt: nowIso,
+        loginCount: 1,
+        lastLoginAt: nowIso,
+        referralCode: generateUniqueReferralCode(usernameTrimmed, store.getExistingReferralCodes()),
+        referredByUserId: referrer ? referrer.id : null,
+        referralCount: 0,
+      };
+      store.syncDailyQuota(newUser);
+      store.state.users.push(newUser);
+      user = newUser;
+
+      if (referrer) {
+        store.grantReferralBonus(referrer, REFERRAL_BONUS_SECONDS);
+        referralRewarded = true;
+        const refClient = clientsByUser.get(referrer.id);
+        if (refClient) {
+          sendJson(refClient.ws, {
+            type: 'profile:sync',
+            user: store.toPrivateProfile(referrer),
+            toast: `Your friend @${newUser.username} joined! +${REFERRAL_BONUS_MINUTES} bonus minutes added for today.`,
+          });
+        }
+      }
+    }
+
+    const { rawToken, tokenHash } = createOpaqueToken();
+    store.state.sessions.push({
+      tokenHash,
+      userId: user.id,
+      isAdmin: false,
+      createdAt: Date.now(),
+      expiresAt: Date.now() + SESSION_TTL_MS,
+    });
+
+    const ua = String(req.headers['user-agent'] || '');
+    store.recordLoginEvent({
+      id: crypto.randomUUID(),
+      userId: user.id,
+      username: user.username,
+      email: '',
+      gender: user.gender,
+      userAgent: ua.slice(0, 180),
+      deviceSummary: summarizeUserAgent(ua),
+      networkHint: extractNetworkHint(req),
+      timestamp: nowIso,
+    });
+    store.save();
+
+    res.status(isNewUser ? 201 : 200).json({
+      token: rawToken,
+      user: store.toPrivateProfile(user),
+      referralRewarded,
+    });
+  });
+
   // Register account (permanent 18+ DOB lock)
   app.post('/api/auth/register', (req, res) => {
     const {
@@ -1040,15 +1192,9 @@ async function startServer(): Promise<void> {
     res.json({ user: store.toPrivateProfile(user) });
   });
 
-  // Delete account permanently (required to change locked DOB)
+  // Delete the active browser-local profile. The browser also clears its local device key.
   app.delete('/api/account', requireUser, (req: AuthedRequest, res) => {
     const user = req.authUser!;
-    const { password } = req.body ?? {};
-    if (typeof password !== 'string' || !verifyPassword(password, user.passwordHash)) {
-      res.status(401).json({ error: 'Please confirm your current password to delete your account.' });
-      return;
-    }
-
     disconnectUserRealtime(user.id, 'account_deleted');
     store.state.users = store.state.users.filter((u) => u.id !== user.id);
     store.state.sessions = store.state.sessions.filter((s) => s.userId !== user.id);
