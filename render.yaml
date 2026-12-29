@@ -4,7 +4,7 @@ services:
     runtime: node
     region: singapore
     plan: starter
-    branch: fix/otp-resend-email-verification
+    branch: main
     buildCommand: npm install --no-audit --no-fund && npm run lint && npm run build
     startCommand: npm start
     healthCheckPath: /api/health
