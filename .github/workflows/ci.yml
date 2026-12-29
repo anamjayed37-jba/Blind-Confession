@@ -1,0 +1,23 @@
+name: Build and typecheck
+
+on:
+  push:
+    branches:
+      - main
+      - fix/otp-resend-email-verification
+  pull_request:
+    branches:
+      - main
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - run: npm install --no-audit --no-fund
+      - run: npm run lint
+      - run: npm run build
