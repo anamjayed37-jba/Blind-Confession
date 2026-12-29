@@ -14,7 +14,6 @@ import {
   getDhakaDayKey,
   getNextDhakaMidnightIso,
 } from '../src/shared/rules';
-import { hashPassword } from './auth';
 
 export interface StoredUser {
   id: string;
@@ -59,6 +58,8 @@ export interface StoredOtp {
   expiresAt: number;
   attempts: number;
   purpose?: 'registration' | 'password_reset';
+  verified?: boolean;
+  usernameLower?: string;
 }
 
 export interface DatabaseState {
