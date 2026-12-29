@@ -58,6 +58,7 @@ export interface StoredOtp {
   otpHash: string;
   expiresAt: number;
   attempts: number;
+  purpose?: 'registration' | 'password_reset';
 }
 
 export interface DatabaseState {
