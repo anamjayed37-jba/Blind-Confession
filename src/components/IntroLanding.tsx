@@ -4,7 +4,6 @@ import {
   Flame,
   Gamepad2,
   Heart,
-  LogIn,
   MessageCircle,
   Mic,
   ShieldCheck,
@@ -20,7 +19,6 @@ import { AnimatedGamesStage } from './AnimatedGamesStage';
 
 interface IntroLandingProps {
   onJoin: () => void;
-  onLogin: () => void;
 }
 
 const ROTATING_QUOTES = [
@@ -207,14 +205,6 @@ export function IntroLanding({ onJoin, onLogin }: IntroLandingProps) {
           <div className="flex items-center gap-2.5 shrink-0">
             <button
               type="button"
-              onClick={onLogin}
-              className="group hidden sm:inline-flex items-center justify-center gap-1.5 h-10 px-4 rounded-xl bg-[#FBF7EF] hover:bg-[#EFE7D8] border border-[#E0D5C2] hover:border-blue-300 text-sm font-semibold text-slate-700 hover:text-blue-700 shadow-sm transition-all duration-200 hover:-translate-y-0.5 whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <LogIn className="w-3.5 h-3.5 transition-transform duration-200 group-hover:translate-x-0.5" />
-              Sign In
-            </button>
-            <button
-              type="button"
               onClick={onJoin}
               className="btn-sheen group inline-flex items-center justify-center gap-1.5 h-10 px-5 rounded-xl bg-gradient-to-r from-blue-600 via-indigo-500 to-rose-500 animate-gradient-pan text-white text-sm font-bold shadow-md shadow-blue-600/25 hover:shadow-lg hover:shadow-rose-500/25 transition-all duration-200 hover:-translate-y-0.5 active:scale-[0.97] whitespace-nowrap shrink-0 cursor-pointer"
             >
@@ -271,13 +261,9 @@ export function IntroLanding({ onJoin, onLogin }: IntroLandingProps) {
                   Join
                   <ArrowRight className="w-4 h-4 transition-transform group-hover:translate-x-1" />
                 </button>
-                <button
-                  type="button"
-                  onClick={onLogin}
-                  className="h-13 px-7 rounded-2xl bg-[#FBF7EF] hover:bg-[#EFE7D8] border border-[#E0D5C2] hover:border-blue-300 text-slate-800 hover:text-blue-700 font-semibold text-base transition-all hover:-translate-y-0.5 depth-card whitespace-nowrap shrink-0 cursor-pointer"
-                >
-                  I already have an account
-                </button>
+                <p className="max-w-xs text-xs sm:text-sm text-slate-500 leading-relaxed">
+                  Returning? Your saved profile opens automatically on this browser.
+                </p>
               </div>
             </div>
 
