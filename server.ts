@@ -862,8 +862,14 @@ async function startServer(): Promise<void> {
     });
 
     const result = await sendPasswordResetOtpEmail(user.email, user.username, code);
-    if (result.delivery === 'smtp' && !result.sent) {
+    if (!result.sent && result.delivery !== 'smtp_unconfigured') {
+      store.deleteOtp(emailLower);
       res.status(502).json({ error: result.error || 'Failed to deliver OTP email.' });
+      return;
+    }
+    if (result.delivery === 'smtp_unconfigured' && process.env.NODE_ENV === 'production') {
+      store.deleteOtp(emailLower);
+      res.status(503).json({ error: 'Email delivery is not configured on the hosting service.' });
       return;
     }
 
