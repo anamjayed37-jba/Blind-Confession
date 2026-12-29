@@ -34,13 +34,17 @@ import { ProfilePanel } from './components/ProfilePanel';
 import { ReportModal } from './components/ReportModal';
 import { ReferralModal, WatchAdModal } from './components/BonusModals';
 
-type UnauthView = 'intro' | 'login' | 'register' | 'forgot';
+type UnauthView = 'intro' | 'register';
 type AppTab = 'lounge' | 'settings' | 'guidelines';
 type QueueState = 'idle' | 'waiting' | 'matched';
+
+const DEVICE_KEY_STORAGE = 'bc_device_key_v1';
+const PROFILE_CACHE_STORAGE = 'bc_device_profile_v1';
 
 export default function App() {
   const [token, setToken] = useState<string | null>(null);
   const [user, setUser] = useState<PrivateUserProfile | null>(null);
+  const [authReady, setAuthReady] = useState(false);
   const [unauthView, setUnauthView] = useState<UnauthView>('intro');
   const [activeTab, setActiveTab] = useState<AppTab>('lounge');
 
@@ -55,6 +59,69 @@ export default function App() {
       root.classList.remove('dark');
     }
   }, [token, user, isDark]);
+
+  useEffect(() => {
+    let active = true;
+
+    const restoreBrowserProfile = async () => {
+      try {
+        const deviceKey = window.localStorage.getItem(DEVICE_KEY_STORAGE);
+        const cachedJson = window.localStorage.getItem(PROFILE_CACHE_STORAGE);
+        if (!deviceKey || !cachedJson) return;
+
+        const cached = JSON.parse(cachedJson) as Partial<PrivateUserProfile>;
+        if (
+          typeof cached.username !== 'string' ||
+          (cached.gender !== 'male' && cached.gender !== 'female') ||
+          typeof cached.birthDate !== 'string'
+        ) {
+          window.localStorage.removeItem(DEVICE_KEY_STORAGE);
+          window.localStorage.removeItem(PROFILE_CACHE_STORAGE);
+          return;
+        }
+
+        const restored = await api.deviceAuth(deviceKey, {
+          displayName: cached.displayName || cached.username,
+          username: cached.username,
+          gender: cached.gender,
+          birthDate: cached.birthDate,
+          avatarId: cached.avatarId || (cached.gender === 'male' ? 'male-1' : 'female-1'),
+          bio: cached.bio || '',
+          interests: Array.isArray(cached.interests) ? cached.interests : [],
+          acceptedGuidelines: true,
+        });
+
+        if (!active) return;
+        setToken(restored.token);
+        setUser(restored.user);
+        setActiveTab('lounge');
+        window.localStorage.setItem(PROFILE_CACHE_STORAGE, JSON.stringify(restored.user));
+        const savedTheme = window.localStorage.getItem('bc_theme');
+        setIsDark(savedTheme === 'dark');
+      } catch (restoreError) {
+        // Keep the browser copy so a temporary network/server wake-up failure does not erase it.
+        console.warn('[auth] Could not restore the saved browser profile:', restoreError);
+      } finally {
+        if (active) setAuthReady(true);
+      }
+    };
+
+    void restoreBrowserProfile();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!user) return;
+    try {
+      if (window.localStorage.getItem(DEVICE_KEY_STORAGE)) {
+        window.localStorage.setItem(PROFILE_CACHE_STORAGE, JSON.stringify(user));
+      }
+    } catch {
+      // Browser storage may be disabled or full; the session can still continue.
+    }
+  }, [user]);
 
   const [queueState, setQueueState] = useState<QueueState>('idle');
   const [session, setSession] = useState<ActiveCallSession | null>(null);
@@ -370,10 +437,20 @@ export default function App() {
   const handleAuthenticated = (
     nextToken: string,
     nextUser: PrivateUserProfile,
-    referralRewarded?: boolean
+    referralRewarded?: boolean,
+    deviceKey?: string
   ) => {
     setToken(nextToken);
     setUser(nextUser);
+    if (deviceKey) {
+      try {
+        window.localStorage.setItem(DEVICE_KEY_STORAGE, deviceKey);
+        window.localStorage.setItem(PROFILE_CACHE_STORAGE, JSON.stringify(nextUser));
+      } catch {
+        setNoticeToast('Browser storage is unavailable. Your profile may not be restored after refresh.');
+      }
+    }
+    setAuthReady(true);
     setActiveTab('lounge');
     setEndedSummary(null);
     setQueueState('idle');
@@ -406,7 +483,13 @@ export default function App() {
 
   const handleLogout = async () => {
     if (token) {
-      await api.logout(token).catch(() => {});
+      await api.deleteAccount(token).catch(() => api.logout(token).catch(() => {}));
+    }
+    try {
+      window.localStorage.removeItem(DEVICE_KEY_STORAGE);
+      window.localStorage.removeItem(PROFILE_CACHE_STORAGE);
+    } catch {
+      // Ignore browser storage errors.
     }
     setToken(null);
     setUser(null);
@@ -417,22 +500,23 @@ export default function App() {
     setActiveTab('lounge');
   };
 
-  // Unauthenticated screens: completely separate Intro → Join/Agreement → Register / Login / OTP
+  if (!authReady) {
+    return (
+      <div className="min-h-dvh flex items-center justify-center bg-[#F3ECE0] dark:bg-[#060814] text-slate-600 dark:text-slate-300">
+        Restoring your saved browser profile...
+      </div>
+    );
+  }
+
+  // Profiles are automatically restored on the browser where they were created.
   if (!token || !user) {
     if (unauthView === 'intro') {
-      return (
-        <IntroLanding
-          onJoin={() => setUnauthView('register')}
-          onLogin={() => setUnauthView('login')}
-        />
-      );
+      return <IntroLanding onJoin={() => setUnauthView('register')} />;
     }
     return (
       <AuthScreens
-        initialMode={unauthView}
         referralCode={capturedRefCode}
         onBackToIntro={() => setUnauthView('intro')}
-        onSwitchMode={(m) => setUnauthView(m)}
         onAuthenticated={handleAuthenticated}
       />
     );
@@ -540,7 +624,7 @@ export default function App() {
             className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#EFE7D8] dark:bg-white/10 hover:bg-[#E5DAC6] dark:hover:bg-white/15 border border-[#E0D5C2] dark:border-cyan-400/20 text-xs font-semibold text-slate-800 dark:text-slate-100 whitespace-nowrap shrink-0 min-h-[40px] cursor-pointer"
           >
             <LogOut className="w-3.5 h-3.5" />
-            Sign Out
+            Reset Browser
           </button>
         </div>
       </header>
@@ -786,11 +870,18 @@ export default function App() {
             onToggleTheme={handleThemeChange}
             onUpdated={(updated) => setUser(updated)}
             onDeleted={() => {
+              try {
+                window.localStorage.removeItem(DEVICE_KEY_STORAGE);
+                window.localStorage.removeItem(PROFILE_CACHE_STORAGE);
+              } catch {
+                // Ignore browser storage errors.
+              }
               setToken(null);
               setUser(null);
               setSession(null);
               setQueueState('idle');
               setUnauthView('intro');
+              setActiveTab('lounge');
             }}
           />
         )}
