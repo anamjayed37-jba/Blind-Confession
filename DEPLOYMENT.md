@@ -7,7 +7,7 @@ not as a static site or a Cloudflare Worker.
 
 1. Open Render and choose **New → Blueprint**.
 2. Connect the GitHub repository `anamjayed37-jba/Blind-Confession`.
-3. Select branch `fix/otp-resend-email-verification` and the root `render.yaml`.
+3. Select branch `main` and the root `render.yaml`.
 4. Review the paid Starter web service and 1 GB persistent disk before confirming.
 5. Add the required secrets in Render when prompted:
    - `RESEND_API_KEY`: the Resend API key (never commit it).
