@@ -36,6 +36,30 @@ async function apiRequest<T>(
 }
 
 export const api = {
+  deviceAuth(
+    deviceKey: string,
+    payload: {
+      displayName: string;
+      username: string;
+      gender: Gender;
+      birthDate: string;
+      avatarId: string;
+      bio: string;
+      interests: string[];
+      acceptedGuidelines: boolean;
+      referralCode?: string;
+    }
+  ) {
+    return apiRequest<{
+      token: string;
+      user: PrivateUserProfile;
+      referralRewarded?: boolean;
+    }>('/api/auth/device', {
+      method: 'POST',
+      body: { deviceKey, ...payload },
+    });
+  },
+
   register(payload: {
     displayName: string;
     username: string;
@@ -135,11 +159,10 @@ export const api = {
     });
   },
 
-  deleteAccount(token: string, password: string) {
+  deleteAccount(token: string) {
     return apiRequest<{ ok: boolean }>('/api/account', {
       method: 'DELETE',
       token,
-      body: { password },
     });
   },
 
