@@ -27,3 +27,10 @@ not as a static site or a Cloudflare Worker.
 - The current WebRTC client has STUN but no TURN credentials. Voice connectivity may fail for
   some users behind restrictive NAT/firewalls until a managed TURN service is configured.
 - This initial setup is not a 100k–200k daily-visitor capacity claim.
+
+
+## Cost note
+
+The Blueprint uses a Starter web service because persistent disks are unavailable on Free web services.
+Render lists Starter compute from $7/month and persistent disk storage at $0.25 per GB per month.
+Confirm the current total shown in Render before applying the Blueprint.
