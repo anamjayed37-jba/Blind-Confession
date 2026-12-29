@@ -770,6 +770,7 @@ async function startServer(): Promise<void> {
 
     const result = await sendRegistrationOtpEmail(email.trim(), username.trim(), code);
     if (!result.sent && result.delivery !== 'smtp_unconfigured') {
+      store.deleteOtp(emailLower);
       res.status(502).json({ error: result.error || 'Could not send the verification email.' });
       return;
     }
