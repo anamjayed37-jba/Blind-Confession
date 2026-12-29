@@ -797,7 +797,7 @@ async function startServer(): Promise<void> {
       res.status(400).json({ error: 'Email and 6-digit verification code are required.' });
       return;
     }
-    const cleanOtp = otp.replace(/\\D/g, '');
+    const cleanOtp = otp.replace(/\D/g, '');
     if (cleanOtp.length !== 6) {
       res.status(400).json({ error: 'Please enter the full 6-digit code.' });
       return;
